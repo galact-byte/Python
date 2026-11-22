@@ -32,7 +32,7 @@ python pixiv_batch_processor.py input.txt
 
 ## 关于下载图片的重要说明
 
-⚠️ **Pixiv图片下载需要登录认证**
+⚠ **Pixiv图片下载需要登录认证**
 
 由于Pixiv的反爬虫机制，直接下载原图需要：
 1. 有效的登录cookies
