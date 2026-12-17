@@ -167,7 +167,7 @@ body {
 .form-row label.wide { width: 140px; }
 
 /* ── 输入控件 ── */
-input[type="text"], input[type="date"], textarea, select {
+input[type="text"], input[type="date"], input[type="month"], textarea, select {
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
@@ -178,11 +178,11 @@ input[type="text"], input[type="date"], textarea, select {
   outline: none;
   transition: border-color 0.15s;
 }
-input[type="text"]:focus, input[type="date"]:focus, textarea:focus, select:focus {
+input[type="text"]:focus, input[type="date"]:focus, input[type="month"]:focus, textarea:focus, select:focus {
   border-color: var(--primary);
 }
 input[type="text"] { flex: 1; }
-input[type="date"] {
+input[type="date"], input[type="month"] {
   width: 100%;
   min-height: 36px;
   flex: 1;
@@ -194,7 +194,8 @@ input[type="date"] {
 input[type="date"]::-webkit-datetime-edit {
   color: var(--text);
 }
-input[type="date"]::-webkit-calendar-picker-indicator {
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="month"]::-webkit-calendar-picker-indicator {
   position: absolute;
   right: 0;
   width: 0;
@@ -262,6 +263,7 @@ button:hover { background: var(--surface-hover); border-color: var(--text-sec); 
 
 /* ── 复选框 ── */
 .checkbox-row { display: flex; align-items: center; gap: 6px; }
+.form-row .checkbox-row label[for="run_month_only"] { width: auto; white-space: nowrap; }
 .checkbox-wrap { flex-wrap: wrap; }
 input[type="checkbox"] {
   width: 16px; height: 16px;
@@ -786,6 +788,39 @@ input[type="checkbox"] {
   cursor: pointer;
 }
 .modal-box .modal-btn:hover { background: var(--primary-hover); }
+
+.record-tools, .record-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.record-tools > :first-child { margin-right: auto; }
+.record-tools button, #records :is(button, input, select) { min-height: 44px; width: auto; }
+.record-tools [hidden] { display: none; }
+#record-resume { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+#records {
+  width: min(820px, 96vw);
+  max-height: 80vh;
+  margin: auto;
+  padding: 20px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+#records::backdrop { background: rgb(0 0 0 / 45%); }
+#records input { flex: 1 1 240px; min-width: 0; max-width: 100%; }
+#records select { flex: 0 0 120px; }
+@media (max-width: 600px) {
+  #records input { order: 2; flex-basis: 100%; }
+  #records select { flex-basis: 108px; }
+}
+.record-row { border-top: 1px solid var(--border); padding-top: 12px; }
+.record-row span { flex: 1 1 240px; overflow-wrap: anywhere; white-space: pre-line; line-height: 1.7; }
+.record-row button:last-child, #record-state.error { color: var(--accent); }
+.record-tools :focus-visible, .record-row :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 /* 响应式 */
 @media (max-width: 1100px) {

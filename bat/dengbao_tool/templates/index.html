@@ -16,6 +16,24 @@
     </div>
   </div>
 
+  <div class="record-tools">
+    <span id="record-state" role="status"></span>
+    <button id="record-resume" hidden></button>
+    <button id="record-list">填写记录</button>
+    <button id="record-new" hidden>新建填写</button>
+    <button id="record-finish" hidden>标记完成</button>
+    <button id="record-discard" hidden>放弃修改</button>
+  </div>
+  <dialog id="records" aria-labelledby="records-title">
+    <div class="record-tools">
+      <strong id="records-title">填写记录</strong>
+      <input id="record-search" type="search" aria-label="搜索单位或系统" placeholder="搜索单位或系统">
+      <select id="record-filter" aria-label="填写状态"><option value="">全部状态</option><option>草稿</option><option>已完成</option></select>
+      <button id="record-close">关闭</button>
+    </div>
+    <div id="record-rows"></div>
+  </dialog>
+
   <!-- 步骤指示器 -->
   <div class="steps">
     <div class="step-item active" onclick="goStep(0)">1. 选择文件</div>
@@ -233,9 +251,9 @@
 
           <div class="form-group">
             <div class="form-group-title">单位属性</div>
-            <div class="form-row"><label>隶属关系：</label><select id="affiliation"><option value="">请选择</option><option>1-中央</option><option>2-省(自治区、直辖市)</option><option>3-地(市、州、盟)</option><option>4-县(区、市、旗)</option><option>9-其他</option></select></div>
+            <div class="form-row"><label>隶属关系：</label><select id="affiliation"><option value="">请选择</option><option>1-中央</option><option>2-省(自治区、直辖市)</option><option>3-地(区、市、州、盟)</option><option>4-县(区、市、旗)</option><option>9-其他</option></select></div>
             <div class="form-row"><label>单位类型：</label><select id="unit_type"><option value="">请选择</option><option>1-党委机关</option><option>2-政府机关</option><option>3-事业单位</option><option>4-企业</option><option>9-其他</option></select></div>
-            <div class="form-row"><label>行业类别：</label><select id="industry"><option value="">请选择</option><option>1-海关</option><option>2-税务</option><option>3-市场监督管理</option><option>4-广播电视</option><option>5-体育</option><option>6-统计</option><option>13-发展和改革</option><option>14-教育</option><option>15-科学技术</option><option>16-工业和信息化</option><option>18-公安</option><option>20-民政</option><option>22-财政</option><option>23-人力资源和社会保障</option><option>24-自然资源</option><option>25-生态环境</option><option>26-住房和城乡建设</option><option>27-交通运输</option><option>28-水利</option><option>29-农业农村</option><option>30-商务</option><option>32-卫生健康</option><option>34-应急管理</option><option>35-银行</option><option>38-电信</option><option>39-经营性互联网</option><option>44-电力</option><option>45-能源</option><option>48-电子政务</option><option>99-其他</option></select></div>
+            <div class="form-row"><label for="industry">行业类别：</label><select id="industry"><option value="">请选择</option>{% for industry in industries %}<option>{{ industry }}</option>{% endfor %}</select></div>
           </div>
 
           <div class="form-group">
@@ -293,7 +311,7 @@
             <div class="form-row"><label>部署范围：</label><select id="deploy_scope" onchange="toggleOtherInput(this,'deploy_scope_other')"><option value="">请选择</option><option>1-局域网</option><option>2-城域网</option><option>3-广域网</option><option>9-其他</option></select><input type="text" id="deploy_scope_other" placeholder="请填写具体部署范围" style="display:none;width:220px;"></div>
             <div class="form-row compact-wrap"><label for="net_type">网络性质：</label><select id="net_type" onchange="onNetworkTypeChange()"><option value="">请选择</option><option>1-业务专网</option><option>2-互联网</option><option>9-其他</option></select><input type="text" id="net_type_other" placeholder="请填写具体网络性质" style="display:none;width:220px;"><input type="text" id="source_ip" placeholder="源站IP地址范围" style="display:none;width:200px;"><input type="text" id="domain" placeholder="域名" style="display:none;width:160px;"><input type="text" id="protocol_port" placeholder="主要协议/端口" style="display:none;width:180px;"></div>
             <div class="form-row"><label>互联情况：</label><select id="interconnect" onchange="toggleOtherInput(this,'interconnect_other')"><option value="">请选择</option><option>1-与其他行业系统连接</option><option>2-与本行业其他单位系统连接</option><option>3-与本单位其他系统连接</option><option>9-其他</option></select><input type="text" id="interconnect_other" placeholder="请填写具体互联情况" style="display:none;width:220px;"></div>
-            <div class="form-row"><label>运行时间：</label><div class="date-field"><input type="date" id="run_date" data-field="target.run_date"><button type="button" class="date-trigger" onclick="openDatePicker('run_date')" aria-label="选择运行时间"></button></div></div>
+            <div class="form-row"><label for="run_date">运行时间：</label><div class="date-field"><input type="date" id="run_date" data-field="target.run_date"><button type="button" class="date-trigger" onclick="openDatePicker('run_date')" aria-label="选择运行时间"></button></div><div class="checkbox-row"><input type="checkbox" id="run_month_only" onchange="setRunDate(document.getElementById('run_date').value, this.checked)"><label for="run_month_only">仅年月</label></div></div>
           </div>
           <div class="form-group">
             <div class="form-group-title">上级系统</div>
@@ -550,7 +568,7 @@
             <div class="form-row"><label>(二) 对象构成：</label><textarea id="rpt_composition" rows="3"></textarea></div>
             <div class="form-row"><label>网络拓扑图：</label><input type="text" id="rpt_topology" placeholder="拓扑图文件路径 (.png/.jpg)"><button class="btn-sm" onclick="browseImage('rpt_topology')">选择</button></div>
             <div class="form-row"><label>(三) 承载业务：</label><textarea id="rpt_business" rows="3"></textarea></div>
-            <div class="form-row"><label>(四) 承载数据：</label><textarea id="rpt_carried_data" rows="3" placeholder="如：该定级对象承载的数据主要为升压站监控数据，包括..."></textarea></div>
+            <div class="form-row"><label>(四) 承载数据：</label><textarea id="rpt_carried_data" rows="3">该定级对象承载的数据主要包括管理数据。根据《数据安全技术 数据分类分级规则》其中管理数据均为一般数据，无重要数据和核心数据。所有数据仅定级系统本身使用，与其他系统不存在数据流转情况。数据处理活动涉及数据传输、存储、使用等环节。</textarea></div>
             <div class="form-row"><label>(五) 安全责任：</label><textarea id="rpt_security" rows="3"></textarea></div>
           </div>
           <div class="form-group">
@@ -720,7 +738,8 @@ function nextStep() {
     if (!document.getElementById('project_name').value.trim()) {
       showModal('请输入项目名称'); return;
     }
-    loadOldData();
+    if (window.fillingRecords?.canContinue()) showStep(1);
+    else loadOldData();
   } else if (currentStep === 1) {
     // 在 Step2 中按 Tab 顺序导航，最后一个 Tab 才进入 Step3
     const tabs = document.querySelectorAll('.tab-item');
@@ -836,6 +855,16 @@ async function loadOldData() {
 }
 
 // ── 填充备案表数据 ──
+function restoreUnitChoice(id, value) {
+  const el = document.getElementById(id);
+  const text = String(value ?? '').trim();
+  const code = text.split('-')[0];
+  const options = Array.from(el.options);
+  const match = options.find(o => o.value === text) ||
+    options.find(o => o.value.startsWith(code + '-'));
+  el.value = match?.value || '';
+}
+
 function fillBeianData(d) {
   const u = d.unit || {};
   setField('unit_name', u.unit_name);
@@ -866,9 +895,9 @@ function fillBeianData(d) {
   setField('data_mobile', dc.mobile);
   setField('data_email', dc.email);
   // 勾选项自动选中
-  if (u.affiliation) { const el = document.getElementById('affiliation'); for (let o of el.options) { if (o.value.startsWith(u.affiliation+'-') || o.value === u.affiliation) { el.value = o.value; break; } } }
-  if (u.unit_type) { const el = document.getElementById('unit_type'); for (let o of el.options) { if (o.value.startsWith(u.unit_type+'-') || o.value === u.unit_type) { el.value = o.value; break; } } }
-  if (u.industry) { const el = document.getElementById('industry'); for (let o of el.options) { if (o.value.startsWith(u.industry+'-') || o.value === u.industry) { el.value = o.value; break; } } }
+  for (const id of ['affiliation', 'unit_type', 'industry']) {
+    restoreUnitChoice(id, u[id]);
+  }
   setField('cur_total', u.current_total);
   setField('cur_l2', u.current_level2);
   setField('cur_l3', u.current_level3);
@@ -885,9 +914,7 @@ function fillBeianData(d) {
   setField('target_name', t.name);
   setField('target_code', t.code);
   setField('biz_desc', t.biz_desc);
-  const runDateEl = document.getElementById('run_date');
-  if (runDateEl) runDateEl.value = parseDateForInput(t.run_date);
-  setField('interconnect', t.interconnect);
+  setRunDate(t.run_date);
   setField('parent_sys', t.parent_system);
   setField('parent_unit', t.parent_unit);
   // 对象类型 select
@@ -931,26 +958,27 @@ function fillBeianData(d) {
   setField('deploy_scope_other', t.deploy_scope_other);
   toggleOtherInput(document.getElementById('deploy_scope'), 'deploy_scope_other');
   // 网络性质 select
-  if (t.network_type) { const el = document.getElementById('net_type'); for (let o of el.options) { if (o.value.startsWith(t.network_type+'-') || o.value === t.network_type || o.value.startsWith(t.network_type) || t.network_type.includes(o.text)) { el.value = o.value; break; } } }
-  setField('net_type_other', t.network_type_other);
-  setField('source_ip', t.source_ip);
-  setField('domain', t.domain);
-  setField('protocol_port', t.protocol_port);
+  restoreUnitChoice('net_type', t.network_type);
+  document.getElementById('net_type_other').value = t.network_type_other || '';
+  for (const id of ['source_ip', 'domain', 'protocol_port']) {
+    document.getElementById(id).value = t[id] || '';
+  }
   onNetworkTypeChange();
-  if (t.interconnect) { const el = document.getElementById('interconnect'); for (let o of el.options) { if (o.value.startsWith(t.interconnect+'-') || o.value === t.interconnect || o.value.startsWith(t.interconnect) || t.interconnect.includes(o.text)) { el.value = o.value; break; } } }
-  setField('interconnect_other', t.interconnect_other);
+  restoreUnitChoice('interconnect', t.interconnect);
+  document.getElementById('interconnect_other').value = t.interconnect_other || '';
   toggleOtherInput(document.getElementById('interconnect'), 'interconnect_other');
   // 是否分系统
   if (t.is_subsystem) { document.getElementById('is_sub').value = t.is_subsystem === '是' ? '是' : '否'; }
 
   const g = d.grading || {};
   document.getElementById('grading_date').value = parseDateForInput(g.grading_date);
-  setField('report_name', g.report_name);
-  setField('review_name', g.review_name);
+  document.getElementById('report_name').value = g.report_name || '';
+  document.getElementById('review_name').value = g.review_name || '';
   setField('filler', g.filler);
   document.getElementById('fill_date').value = parseDateForInput(g.fill_date);
   document.getElementById('has_report').checked = !!g.has_report;
   document.getElementById('has_review').checked = !!g.has_review;
+  syncGradingAttachments(true);
   document.getElementById('has_supervisor').checked = !!g.has_supervisor;
   setField('supervisor_name', g.supervisor_name);
   document.getElementById('supervisor_review_status').value = g.supervisor_review_status || (g.supervisor_reviewed ? '已审核' : '未审核');
@@ -1058,7 +1086,8 @@ function fillReportData(r, {preserveGrading = false} = {}) {
   setField('rpt_responsibility', r.responsibility);
   setField('rpt_composition', r.composition);
   setField('rpt_business', r.business_desc);
-  setField('rpt_carried_data', r.carried_data);
+  const carried = document.getElementById('rpt_carried_data');
+  carried.value = r.carried_data?.trim() || carried.defaultValue;
   setField('rpt_security', r.security_resp);
   setField('rpt_topology', r.topology_image);
   setField('rpt_biz_info', r.biz_info_desc);
@@ -1193,6 +1222,17 @@ function collectDataSource() {
   return values.join(',');
 }
 
+function setRunDate(value, monthOnly) {
+  const input = document.getElementById('run_date');
+  const raw = String(value || '').trim();
+  const full = parseDateForInput(raw);
+  const month = raw.match(/^(\d{4})\s*[年./-]\s*(0?[1-9]|1[0-2])\s*月?\s*日?$/);
+  const partial = monthOnly ?? !!month;
+  input.type = partial ? 'month' : 'date';
+  document.getElementById('run_month_only').checked = partial;
+  input.value = partial ? (month ? `${month[1]}-${month[2].padStart(2, '0')}` : full.slice(0, 7)) : full;
+}
+
 function parseDateForInput(value) {
   const raw = (value || '').toString().trim();
   if (!raw) return '';
@@ -1206,6 +1246,7 @@ function parseDateForInput(value) {
 function formatDateForDisplay(value) {
   const raw = (value || '').toString().trim();
   if (!raw) return '';
+  if (/^\d{4}-\d{2}$/.test(raw)) return `${raw.slice(0, 4)} 年 ${Number(raw.slice(5))} 月`;
   const normalized = parseDateForInput(raw);
   if (!normalized) return raw;
   const [year, month, day] = normalized.split('-');
@@ -1721,6 +1762,25 @@ function collectTechTypes() {
   if (document.getElementById('tech_other') && document.getElementById('tech_other').checked) techs.push('其他');
   return techs.join(',');
 }
+function syncGradingAttachments(restoring = false) {
+  const unit = document.getElementById('unit_name').value.trim();
+  const system = document.getElementById('target_name').value.trim();
+  for (const [kind, suffix] of [['report', '定级报告'], ['review', '专家评审表']]) {
+    const enabled = document.getElementById(`has_${kind}`).checked;
+    const field = document.getElementById(`${kind}_name`);
+    const name = unit && system ? `${unit}-${system}-${suffix}` : '';
+    if (!field.value || (!restoring && field.value === field.dataset.generated)) {
+      field.value = enabled ? name : '';
+    }
+    field.dataset.generated = name;
+    field.disabled = !enabled;
+  }
+}
+
+for (const id of ['unit_name', 'target_name', 'has_report', 'has_review']) {
+  document.getElementById(id).addEventListener('input', () => syncGradingAttachments());
+}
+
 function collectFormData() {
   return {
     project_name: document.getElementById('project_name').value,
@@ -1787,9 +1847,9 @@ function collectFormData() {
       final_level: document.getElementById('final_level').textContent,
       grading_date: document.getElementById('grading_date').value,
       has_report: document.getElementById('has_report').checked,
-      report_name: document.getElementById('report_name').value,
+      report_name: document.getElementById('has_report').checked ? document.getElementById('report_name').value : '',
       has_review: document.getElementById('has_review').checked,
-      review_name: document.getElementById('review_name').value,
+      review_name: document.getElementById('has_review').checked ? document.getElementById('review_name').value : '',
       has_supervisor: document.getElementById('has_supervisor').checked,
       supervisor_name: document.getElementById('supervisor_name').value,
       supervisor_reviewed: document.getElementById('supervisor_review_status').value === '已审核',
@@ -1986,7 +2046,8 @@ document.addEventListener('DOMContentLoaded', () => {
   toggleInteractionFields();
 });
 </script>
-<script src="/static/batch.js?v=1"></script>
+<script src="/static/batch.js?v=3"></script>
+<script src="/static/records.js"></script>
 {% if dev_mode %}
 <script>
 (() => {

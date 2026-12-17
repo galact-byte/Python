@@ -86,6 +86,8 @@ def _set_run_font_slots(run, east_asia_font=None, western_font=None):
         rfonts.set(qn('w:hAnsi'), western_font)
         rfonts.set(qn('w:cs'), western_font)
     if east_asia_font:
+        # Word 优先使用主题字体，显式指定中文字体时不能保留主题引用。
+        rfonts.attrib.pop(qn('w:eastAsiaTheme'), None)
         rfonts.set(qn('w:eastAsia'), east_asia_font)
 
 
@@ -165,16 +167,22 @@ def _parse_date_parts(value):
     if match:
         year, month, day = match.groups()
         return year, str(int(month)), str(int(day))
+    month_only = re.fullmatch(r'(\d{4})\s*[年./-]\s*(0?[1-9]|1[0-2])\s*月?\s*日?', raw)
+    if month_only:
+        return month_only[1], str(int(month_only[2])), ''
     return raw, "", ""
 
 
 def _fill_date_cell(cell, value):
     year, month, day = _parse_date_parts(value)
     prefix = '填表日期：' if '填表日期' in cell.text else ''
-    text = f'{year}年{month}月{day}日' if year else '    年  月  日'
+    text = f'{year}年{month}月' + (f'{day}日' if day else '') if year else '    年  月  日'
     if not cell.paragraphs:
         cell.add_paragraph()
-    _replace_paragraph_text(cell.paragraphs[0], prefix + text)
+    paragraph = cell.paragraphs[0]
+    _set_run_text(paragraph.runs[0] if paragraph.runs else paragraph.add_run(), prefix + text)
+    for run in paragraph.runs[1:]:
+        run.text = ''
     for paragraph in cell.paragraphs[1:]:
         paragraph._p.getparent().remove(paragraph._p)
     return bool(year)
@@ -634,7 +642,7 @@ def _safe_set_value(table, row, col, text):
 #  备案表生成
 # ══════════════════════════════════════════════════════
 
-def _clear_labeled_tail(cell, label):
+def _clear_labeled_tail(cell, label, *, preserve_line=False):
     """保留固定标签，覆盖标签后的模板填写值。"""
     found = False
     for paragraph in cell.paragraphs:
@@ -643,12 +651,23 @@ def _clear_labeled_tail(cell, label):
             continue
         for run in paragraph.runs:
             if label in run.text:
-                run.text = run.text.split(label, 1)[0] + label + '  '
+                prefix, tail = run.text.split(label, 1)
+                run.text = prefix + label
+                if label == '附件':
+                    field = _insert_run_after(run)
+                    _copy_run_style(run, field)
+                    field.text = _form_padding(_form_text_width(tail.rstrip()))
+                    field.font.underline = True
+                elif not preserve_line:
+                    run.text += '  '
                 found = True
             elif found:
                 if run._r.find(qn('w:sym')) is not None:
                     break
-                run.text = ''
+                if preserve_line and run.font.underline:
+                    _fill_form_runs([run], '')
+                else:
+                    run.text = ''
 
 
 def _reset_beian_template(doc):
@@ -666,7 +685,7 @@ def _reset_beian_template(doc):
                                 (5, range(6), 1, '附件名称'),
                                 (4, [11, 31], 2, '附件')]:
         for row in rows:
-            _clear_labeled_tail(doc.tables[ti].cell(row, ci), label)
+            _clear_labeled_tail(doc.tables[ti].cell(row, ci), label, preserve_line=label == '附件名称')
     # 场景未启用、角色未选中时同样清空填写区。
     scenario = doc.tables[4]
     for row in [6, 7, 10, 13, 27, 28]:
@@ -677,17 +696,15 @@ def _reset_beian_template(doc):
         _safe_set_value(scenario, row, 2, text)
     data_table = doc.tables[6]
     total = data_table.cell(4, 1)
-    for paragraph, text in zip(total.paragraphs, [
-            '1_____GB/_____TB（根据数据量级在适合的量级处填写）',
-            '2_____万条（若为个人信息，填写该数据涉及的个人信息条数）']):
-        text_runs = [r for r in paragraph.runs if r._r.find(qn('w:sym')) is None]
-        if not text_runs:
-            text_runs = [paragraph.add_run()]
-        for index, run in enumerate(text_runs):
-            _set_run_text(run, text if index == 0 else '')
-    for paragraph in total.paragraphs[2:]:
-        paragraph._p.getparent().remove(paragraph._p)
-    _safe_set_value(data_table, 5, 1, '_____GB/___________TB（根据数据量级在适合的量级处填写）')
+    # 原模板的 GB 数值带下划线，TB 和万条使用下划线字符，单位和说明独立排版。
+    for cell, count in ((total, 2), (data_table.cell(5, 1), 1)):
+        for paragraph in cell.paragraphs[count:]:
+            paragraph._p.getparent().remove(paragraph._p)
+        for run in cell.paragraphs[0].runs:
+            if run.underline:
+                _fill_form_runs([run], '')
+            elif '量级' in run.text:
+                _set_run_text(run, run.text)
     for row, codes in [(10, range(1, 6)), (11, range(1, 4)), (12, range(1, 3))]:
         for code in codes:
             _fill_option_line(data_table.cell(row, 1), str(code), '')
@@ -734,22 +751,18 @@ def _fill_beian_internal(doc, data: ProjectData, highlighted_fields):
         full = p.text
         if ('备' in full and '案' in full and '单' in full and '位' in full
                 and '受理' not in full and '盖章' not in full):
-            label_run = None
             colon_idx = -1
             for i, run in enumerate(p.runs):
-                if '位' in run.text or '：' in run.text or ':' in run.text:
-                    label_run = run
-                    if '：' in run.text or ':' in run.text:
-                        colon_idx = i
+                if '：' in run.text or ':' in run.text:
+                    colon_idx = i
+                    break
             if colon_idx >= 0:
                 if colon_idx + 1 < len(p.runs):
                     target = p.runs[colon_idx + 1]
                 else:
                     target = p.add_run()
                 target.text = unit_name
-                for run in p.runs[colon_idx + 2:]:
-                    run.text = ''
-                _copy_run_style(label_run, target)
+                target.font.underline = True
             break
 
     # ── 表标题替换 （ / ） → （定级对象名） ──
@@ -822,8 +835,10 @@ def _fill_beian_internal(doc, data: ProjectData, highlighted_fields):
 
     # 行业类别（勾选）- 行16的单元格结构比较特殊，数字编号在不同run中
     if u.industry:
-        code = u.industry.split('-')[0] if '-' in u.industry else u.industry
-        _find_and_check(t2.rows[16].cells[1], code)
+        code, _, name = u.industry.partition('-')
+        # 模板中邮政和宣传都编号 46，仅凭编号会勾中第一项。
+        key = name if code == '46' and name else code
+        _find_and_check(t2.rows[16].cells[1], key)
 
     # 数量留空时保持空白，显式填写的 0 保留为 0个。
     def _cnt(v):
@@ -965,7 +980,7 @@ def _fill_beian_internal(doc, data: ProjectData, highlighted_fields):
         _find_and_check(report_cell, '有')
     else:
         _find_and_check(report_cell, '无')
-    if g.report_name:
+    if g.has_report and g.report_name:
         _fill_after_keyword(report_cell, '附件名称', g.report_name)
 
     # 专家评审（勾选 + 附件名）
@@ -974,7 +989,7 @@ def _fill_beian_internal(doc, data: ProjectData, highlighted_fields):
         _find_and_check(review_cell, '已评审')
     else:
         _find_and_check(review_cell, '未评审')
-    if g.review_name:
+    if g.has_review and g.review_name:
         _fill_after_keyword(review_cell, '附件名称', g.review_name)
 
     # 上级主管部门
@@ -1196,9 +1211,9 @@ def _autofill_attachment_names(data: ProjectData, unit_name: str, target_name: s
 
     g = data.grading
     if g.has_report and not (g.report_name or "").strip():
-        g.report_name = _wrap("定级报告")
+        g.report_name = f'{prefix}-定级报告'
     if g.has_review and not (g.review_name or "").strip():
-        g.review_name = _wrap("专家评审意见表")
+        g.review_name = f'{prefix}-专家评审表'
 
     att = data.attachment
     mapping = [
@@ -1228,37 +1243,22 @@ def _fill_address(cell, province, city, county, detail):
     def _write_before(runs, label_key, value):
         for i, r in enumerate(runs):
             if label_key in r.text:
-                # 向前在「上一个 label 之后」区间内找：首个非 label run 写入，其余清空
-                target_idx = None
-                for j in range(i - 1, -1, -1):
-                    if _is_label(runs[j].text):
-                        break  # 不跨越上一个 label
-                    if target_idx is None:
-                        target_idx = j
-                    else:
-                        _set_run_text(runs[j], '')
-                if target_idx is not None:
-                    _set_run_text(runs[target_idx], value or '')
-                    return True
-                return False
+                start = i
+                while start and not _is_label(runs[start - 1].text):
+                    start -= 1
+                return _fill_form_runs(runs[start:i], value)
         return False
 
     def _write_after(runs, label_key, value):
         for i, r in enumerate(runs):
             if label_key in r.text:
-                # 向后在「下一个 label 之前」区间内找：首个非 label run 写入，其余清空
-                target_idx = None
-                for j in range(i + 1, len(runs)):
-                    if _is_label(runs[j].text):
-                        break
-                    if target_idx is None:
-                        target_idx = j
-                    else:
-                        _set_run_text(runs[j], '')
-                if target_idx is not None:
-                    _set_run_text(runs[target_idx], value or '')
-                    return True
-                return False
+                end = i + 1
+                while end < len(runs) and not _is_label(runs[end].text):
+                    end += 1
+                fields = runs[i + 1:end]
+                if len(fields) > 1 and fields[0].text.isspace():
+                    fields = fields[1:]
+                return _fill_form_runs(fields, value)
         return False
 
     try:
@@ -1303,12 +1303,28 @@ def _fill_underline_field(cell, value):
         _set_run_text(first, value + first.text.lstrip())
 
 
-def _fill_amount_unit_run(run, amount, unit):
-    if run is None or not amount:
+def _fill_amount_runs(runs, amount, unit):
+    if not amount:
         return False
-    if unit == "TB":
-        return _fill_placeholder_run(run, str(amount), r"_+(?=TB)")
-    return _fill_placeholder_run(run, str(amount), r"_+(?=GB)")
+    if unit == 'TB':
+        return any(_fill_quantity_placeholder(run, amount) for run in runs if 'TB' in run.text)
+    fields = [run for run in runs if run.underline]
+    # 总量原有三个数字和两个西文空格；月增长量的四个空格是半字宽。
+    width = 20 if any(run.text == '1' for run in runs) else 25
+    if not fields:
+        return False
+    _set_run_text(fields[0], _form_padding(max(0, width - _form_text_width(amount))) + amount)
+    for field in fields[1:]:
+        field.text = ''
+    return True
+
+
+def _fill_quantity_placeholder(run, value):
+    match = re.search(r'_+', run.text)
+    if not match:
+        return False
+    padding = _form_padding(max(0, _form_text_width(match.group()) - _form_text_width(value)))
+    return _fill_placeholder_run(run, padding + value)
 
 
 def _fill_total_size_cell(cell, amount, unit, records):
@@ -1321,12 +1337,12 @@ def _fill_total_size_cell(cell, amount, unit, records):
         _check_first_sym_in_paragraph(cell.paragraphs[0], bool(amount))
         runs = cell.paragraphs[0].runs
         if len(runs) > 1:
-            _fill_amount_unit_run(runs[1], amount, unit)
+            _fill_amount_runs(runs, amount, unit)
     if len(cell.paragraphs) >= 2:
         _check_first_sym_in_paragraph(cell.paragraphs[1], bool(records))
         runs = cell.paragraphs[1].runs
         if len(runs) > 1 and records:
-            _fill_placeholder_run(runs[1], records)
+            _fill_quantity_placeholder(runs[1], records)
     return True
 
 
@@ -1335,7 +1351,7 @@ def _fill_month_growth_cell(cell, amount, unit):
     unit = (unit or "GB").strip().upper()
     if not amount or not cell.paragraphs or not cell.paragraphs[0].runs:
         return False
-    return _fill_amount_unit_run(cell.paragraphs[0].runs[0], amount, unit)
+    return _fill_amount_runs(cell.paragraphs[0].runs, amount, unit)
 
 
 def _fill_cloud_provider_line(cell, provider_name, level, platform_name, platform_code):
@@ -1637,7 +1653,7 @@ def _remove_consecutive_blanks(doc):
 def _shade_matrix_tables(doc, report):
     """
     对业务信息和系统服务安全保护等级矩阵表进行涂色。
-    根据等级在对应行列交叉处涂黑（深色背景+白色文字）。
+    同时标记受侵害客体、危害程度和对应交叉格。
     """
     matrix_sources = [
         ("业务信息安全被破坏时所侵害的客体", report.biz_victim, report.biz_degree),
@@ -1665,6 +1681,8 @@ def _shade_matrix_tables(doc, report):
             pairs = {(_match_matrix_row(victim_text), _match_matrix_col(degree_text))}
         for row_idx, col_idx in pairs:
             if row_idx is not None and col_idx is not None:
+                _shade_cell_gray(table.rows[row_idx].cells[0])
+                _shade_cell_gray(table.rows[1].cells[col_idx])
                 _shade_cell_gray(table.rows[row_idx].cells[col_idx])
 
 

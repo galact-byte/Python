@@ -6,6 +6,7 @@ import re
 from docx import Document
 from docx.oxml.ns import qn
 from models.project_data import (
+    industry_from_label,
     ProjectData, UnitInfo, ContactInfo, TargetInfo, GradingInfo,
     ReportInfo, SubSystem, ScenarioInfo, CloudInfo, DataInfo,
     AttachmentInfo, AttachmentItem
@@ -48,6 +49,35 @@ def _read_checked_options(cell):
             if parts:
                 results.append(parts)
     return results
+
+
+def read_network_choice(cell, target, field):
+    """按勾选符号分段，说明可能分散在多个 Word 文本片段中。"""
+    for paragraph in cell.paragraphs:
+        parts = []
+        for run in paragraph.runs:
+            sym = run._r.find(qn('w:sym'))
+            if sym is not None:
+                parts.append('☑' if sym.get(qn('w:char')) in ('F0FE', '00FE') else '□')
+            parts.append(run.text)
+        match = re.search(r'[☑☒√✓✔]\s*([^□☐☑☒√✓✔]+)', ''.join(parts))
+        if not match:
+            continue
+        choice = match[1].strip()
+        other = re.match(r'^(?:9+\s*[-、.．]?\s*)?其\s*[他它](.*)', choice, re.S)
+        if other:
+            setattr(target, field, '9')
+            setattr(target, field + '_other', other[1].strip(' \t\n：:_＿　').strip())
+            return
+        code = re.match(r'\d+', choice)
+        if code:
+            setattr(target, field, code[0])
+            if field == 'network_type' and code[0] == '2':
+                details = re.search(r'源站IP地址范围(.*?)域名(.*?)主要协议/端口(.*)', choice, re.S)
+                if details:
+                    target.source_ip, target.domain, target.protocol_port = (
+                        value.strip().strip('_：:').strip() for value in details.groups())
+            return
 
 
 def _read_first_checked(cell):
@@ -388,7 +418,8 @@ def _read_beian_new(doc) -> ProjectData:
     if len(t2.rows) > 16:
         u.affiliation = _read_first_checked(t2.rows[14].cells[1])
         u.unit_type = _read_first_checked(t2.rows[15].cells[1])
-        u.industry = _read_first_checked(t2.rows[16].cells[1])
+        industries = _read_checked_options(t2.rows[16].cells[1])
+        u.industry = industry_from_label(''.join(industries[0])) if industries else ''
 
     # 定级对象数量
     if len(t2.rows) > 21:
@@ -448,11 +479,9 @@ def _read_beian_new(doc) -> ProjectData:
     if len(t3.rows) > 6:
         tgt.deploy_scope = _read_first_checked(t3.rows[6].cells[2])
     if len(t3.rows) > 7:
-        tgt.network_type = _read_first_checked(t3.rows[7].cells[2])
+        read_network_choice(t3.rows[7].cells[2], tgt, 'network_type')
     if len(t3.rows) > 8:
-        interconnect = _read_first_checked(t3.rows[8].cells[2])
-        if interconnect:
-            tgt.interconnect = interconnect
+        read_network_choice(t3.rows[8].cells[2], tgt, 'interconnect')
     if len(t3.rows) > 10:
         tgt.is_subsystem = _read_first_checked(t3.rows[10].cells[2])
 
@@ -582,7 +611,7 @@ def _read_beian_new(doc) -> ProjectData:
             sc.cloud.ops_location = ops_location
         platform_cert = _cell_text(t5, 11, 2)
         if platform_cert:
-            sc.cloud.platform_cert = platform_cert.replace('附件', '').strip(' _')
+            sc.cloud.platform_cert = platform_cert.removeprefix('附件').strip().strip('_').strip()
 
         # 大数据（r22-r31）
         if len(t5.rows) > 22:

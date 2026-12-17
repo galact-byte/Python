@@ -41,5 +41,23 @@ async (page) => {
     }
     return groups.length;
   });
+  await page.evaluate(() => {
+    const project = {project_name: '回归测试'};
+    const first = {system_name: '甲系统', form_data: {
+      unit: {unit_name: '测试单位'}, grading: {has_report: true, has_review: true},
+      target: {name: '甲系统', run_date: '2024年6月', network_type: '9', network_type_other: '内网',
+               interconnect: '9', interconnect_other: '单向交换'},
+    }};
+    applySystemSnapshot(project, first);
+    const second = buildNewSystemPayload('回归测试', '乙系统', first);
+    applySystemSnapshot(project, {system_name: '乙系统', form_data: second.formData});
+    const {target, grading} = collectFormData();
+    if (target.run_date || target.interconnect_other || target.network_type_other) throw new Error('新系统残留网络或日期');
+    if (grading.report_name !== '测试单位-乙系统-定级报告') throw new Error('新系统附件名没有更新');
+    applySystemSnapshot(project, first);
+  });
+  assert(await page.locator('#run_date').inputValue() === '2024-06', '仅年月回填失败');
+  assert(await page.locator('#interconnect_other').inputValue() === '单向交换', '互联说明回填失败');
+  assert(await page.locator('#net_type_other').inputValue() === '内网', '网络性质说明回填失败');
   return {passed: true, interconnectOptions: options.length, sharedDropdowns: shared};
 }

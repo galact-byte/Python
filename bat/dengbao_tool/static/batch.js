@@ -10,7 +10,12 @@ const batchState = {
   initialReportData: null,
 };
 
+const groupedInputs = ['iot-perc', 'iot-trans', 'ics-layer', 'ics-comp', 'bigdata-comp', 'inflow', 'outflow'];
 const PERSISTED_FIELD_IDS = [
+  'iot_perc_other_chk', 'iot_perc_other', 'iot_trans_other_chk', 'iot_trans_other',
+  'ics_comp_other_chk', 'ics_comp_other', 'bigdata_platform_scale', 'bigdata_platform_infra',
+  'bigdata_platform_ops', 'bigdata_platform_provider', 'bigdata_platform_level',
+  'bigdata_platform_name', 'bigdata_platform_code', 'bigdata_platform_cert',
   'project_dir', 'project_name', 'old_beian', 'old_report', 'survey', 'output_dir',
   'unit_name', 'credit_code', 'province', 'city', 'county', 'address', 'postal_code', 'admin_code',
   'leader_name', 'leader_title', 'leader_phone', 'leader_email',
@@ -39,7 +44,7 @@ const PERSISTED_FIELD_IDS = [
   'data_source_collect', 'data_source_generate', 'data_source_manual', 'data_source_trade', 'data_source_share',
   'data_source_other_chk', 'data_source_other', 'inflow_units', 'outflow_units', 'interaction', 'interaction_other',
   'storage_type', 'storage_cloud_name', 'storage_room', 'storage_room_name', 'storage_region', 'storage_region_name',
-  'rpt_responsibility', 'rpt_composition', 'rpt_topology', 'rpt_business', 'rpt_security',
+  'rpt_responsibility', 'rpt_composition', 'rpt_topology', 'rpt_business', 'rpt_carried_data', 'rpt_security',
   'rpt_biz_info', 'rpt_biz_victim', 'rpt_biz_degree', 'rpt_svc_desc', 'rpt_svc_victim', 'rpt_svc_degree',
 ];
 
@@ -127,6 +132,7 @@ window.generateDocs = async function generateDocsPatched() {
     report_data: window.collectReportData(),
     ui_state: collectUiState(),
   };
+  const snapshot = window.fillingRecords?.capture();
   if (currentSystem) {
     payload.system_meta = systemMetaForSave(currentProject, currentSystem);
   }
@@ -143,6 +149,7 @@ window.generateDocs = async function generateDocsPatched() {
     });
     const data = await res.json();
     if (data.success) {
+      await window.fillingRecords?.complete(snapshot);
       showAlert(
         'gen-result',
         data.message.replace(/\n/g, '<br>') + '<br><br><button onclick="openDir()">打开输出目录</button>',
@@ -185,6 +192,7 @@ window.scanBatchRoot = async function scanBatchRoot(preserveSelection = false) {
       return;
     }
 
+    if (window.fillingRecords && !await fillingRecords.leave()) return;
     batchState.mode = 'batch';
     batchState.rootDir = data.root_dir;
     batchState.projects = data.projects || [];
@@ -367,6 +375,7 @@ window.addManualSystem = async function addManualSystem() {
   currentProject.pending_count = (currentProject.pending_count || 0) + 1;
   renderBatchProjectList();
   await selectBatchProject(currentProject.project_dir, system.system_id, true);
+  await window.fillingRecords?.saveNew();
   showAlert('system-status', `已新增系统：${system.system_name}`, 'success');
 };
 
@@ -409,6 +418,7 @@ window.generateBatchDocs = async function generateBatchDocs() {
       `失败 ${data.failed_count} 项`,
     ].join('，');
     showAlert('batch-result', summary, data.failed_count ? 'error' : 'success');
+    await window.fillingRecords?.batchComplete(data.results);
     await scanBatchRoot(true);
   } catch (e) {
     showAlert('batch-result', '批量生成失败: ' + e, 'error');
@@ -425,6 +435,7 @@ async function selectBatchProject(projectDir, preferredSystemId = '', skipSave =
   if (!skipSave) {
     await saveCurrentSystem(true);
   }
+  if (window.fillingRecords && !await fillingRecords.leave()) return;
   batchState.currentProjectDir = projectDir;
   const project = getCurrentProject();
   if (!project) {
@@ -439,7 +450,9 @@ async function selectBatchProject(projectDir, preferredSystemId = '', skipSave =
   }
   batchState.currentSystemId = targetSystem.system_id;
   renderSystemSelector();
+  if (await window.fillingRecords?.resumeBatch(project, targetSystem)) return;
   await ensureCurrentSystemLoaded(false);
+  window.fillingRecords?.startBatch();
 }
 
 async function ensureCurrentSystemLoaded(forceReload) {
@@ -510,6 +523,9 @@ function applySystemSnapshot(project, system) {
 
   if (system.ui_state && Object.keys(system.ui_state).length) {
     applyUiState(system.ui_state);
+    if (!('rpt_carried_data' in system.ui_state) && system.report_data?.carried_data) {
+      document.getElementById('rpt_carried_data').value = system.report_data.carried_data;
+    }
   } else {
     if (system.form_data) {
       fillBeianData(system.form_data);
@@ -526,6 +542,7 @@ function applySystemSnapshot(project, system) {
 
   onTargetTypeChange();
   onNetworkTypeChange();
+  window.syncGradingAttachments?.();
   onSupervisorChange();
   onStorageTypeChange();
   toggleInteractionFields();
@@ -736,6 +753,12 @@ function collectUiState() {
     }
     state[id] = el.type === 'checkbox' ? !!el.checked : el.value;
   });
+  state.fragments = collectReportHighlightedFragments();
+  state.run_month_only = document.getElementById('run_month_only').checked;
+  for (const group of groupedInputs) {
+    state[group] = Array.from(document.querySelectorAll(`[data-${group}]`), el =>
+      el.type === 'checkbox' ? el.checked : el.value);
+  }
   state.final_level = document.getElementById('final_level').textContent;
   state.biz_level_items = typeof collectLevelItems === 'function' ? collectLevelItems('biz') : [];
   state.service_level_items = typeof collectLevelItems === 'function' ? collectLevelItems('svc') : [];
@@ -755,6 +778,10 @@ function applyUiState(state) {
     delete el.dataset.countAuto;
     if (el.type === 'checkbox') {
       el.checked = !!state[id];
+    } else if (id === 'run_date' && window.setRunDate) {
+      setRunDate(state[id], state.run_month_only);
+    } else if (window.restoreUnitChoice && ['affiliation', 'unit_type', 'industry'].includes(id)) {
+      restoreUnitChoice(id, state[id]);
     } else {
       el.value = state[id] ?? '';
     }
@@ -766,9 +793,21 @@ function applyUiState(state) {
     renderLevelCheckOptions('biz', state.biz_level_items || []);
     renderLevelCheckOptions('svc', state.service_level_items || []);
   }
+  for (const group of groupedInputs) {
+    document.querySelectorAll(`[data-${group}]`).forEach((el, i) => {
+      if (el.type === 'checkbox') el.checked = !!state[group]?.[i];
+      else el.value = state[group]?.[i] ?? '';
+    });
+  }
+  for (const id of REPORT_TEXTAREA_IDS) {
+    reportHighlightedFragments[id] = [...(state.fragments?.[id] || [])];
+    updateReportHighlightState(document.getElementById(id));
+  }
   applyHighlightedFields(state.highlighted_fields || []);
   onTargetTypeChange();
   onNetworkTypeChange();
+  toggleOtherInput(document.getElementById('interconnect'), 'interconnect_other');
+  window.syncGradingAttachments?.(true);
   if ('cloud_provider_kind' in state) {
     document.getElementById('cloud_provider_kind').value = state.cloud_provider_kind || 'cloud_vendor';
   }
@@ -835,6 +874,10 @@ function buildNewSystemPayload(projectName, systemName, baseSystem) {
   baseForm.target.tech_type = '';
   baseForm.target.biz_desc = '';
   baseForm.target.interconnect = '';
+  baseForm.target.interconnect_other = '';
+  baseForm.target.network_type_other = '';
+  baseForm.grading.report_name = '';
+  baseForm.grading.review_name = '';
   baseForm.target.run_date = '';
   baseForm.target.parent_system = '';
   baseForm.target.parent_unit = '';
@@ -852,6 +895,7 @@ function buildNewSystemPayload(projectName, systemName, baseSystem) {
   baseReport.composition = '';
   baseReport.topology_image = '';
   baseReport.business_desc = '';
+  baseReport.carried_data = batchState.initialReportData.carried_data;
   baseReport.security_resp = '';
   baseReport.biz_info_desc = '';
   baseReport.biz_victim = '';

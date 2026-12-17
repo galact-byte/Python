@@ -4,6 +4,32 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 
+# 原备案表的邮政、宣传同为 46，保留名称区分两项。
+INDUSTRIES = (
+    '1-海关', '2-税务', '3-市场监督管理', '4-广播电视', '5-体育', '6-统计',
+    '7-国际发展合作', '8-医疗保障', '9-参事', '10-机关事务管理', '11-外交', '12-国防科技工业',
+    '13-发展和改革', '14-教育', '15-科学技术', '16-工业和信息化', '17-民族事务', '18-公安',
+    '19-安全', '20-民政', '21-司法', '22-财政', '23-人力资源和社会保障', '24-自然资源',
+    '25-生态环境', '26-住房和城乡建设', '27-交通运输', '28-水利', '29-农业农村', '30-商务',
+    '31-文化和旅游', '32-卫生健康', '33-退役军人事务', '34-应急管理', '35-银行', '36-审计',
+    '37-铁路', '38-电信', '39-经营性公众互联网', '40-保险', '41-证券', '42-气象', '43-民航',
+    '44-电力', '45-能源', '46-邮政', '46-宣传', '47-数据管理', '48-电子政务', '99-其他',
+)
+
+
+def industry_from_label(label):
+    import re
+    match = re.match(r'\s*(\d+)', label)
+    if not match:
+        return label
+    code = match.group(1)
+    if code == '46':
+        for option in INDUSTRIES:
+            if option.startswith('46-') and option[3:] in label:
+                return option
+    return code
+
+
 @dataclass
 class ContactInfo:
     """联系人信息"""

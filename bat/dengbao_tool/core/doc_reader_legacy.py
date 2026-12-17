@@ -9,8 +9,10 @@
 
 import re
 from typing import Dict, List, Tuple
+from core.doc_reader import read_network_choice
 from docx.oxml.ns import qn
 from models.project_data import (
+    industry_from_label,
     ProjectData, ContactInfo, ReportInfo, SubSystem,
 )
 
@@ -42,7 +44,7 @@ _INLINE_LABELS = {
     "业务类型", "业务描述",
     "服务范围", "服务对象", "覆盖范围", "部署范围",
     "网络性质", "系统互联情况", "网络互联情况",
-    "运行时间", "投入运行时间", "是否分系统", "上级系统名称", "上级系统所属单位",
+    "运行时间", "投入运行时间", "何时投入运行使用", "何时投入运行", "是否分系统", "上级系统名称", "上级系统所属单位",
     # 等级与流程
     "信息系统安全保护等级", "等级保护对象安全保护等级", "定级时间",
     "业务信息安全保护等级", "系统服务安全保护等级", "最终安全保护等级",
@@ -294,14 +296,14 @@ def read_beian_legacy(doc) -> ProjectData:
             elif first.startswith("单位类型") and not u.unit_type:
                 u.unit_type = code or checked[0]
             elif first.startswith("行业类别") and not u.industry:
-                u.industry = code or checked[0]
+                u.industry = industry_from_label(checked[0])
 
     # 定级对象
     tgt = data.target
     tgt.name = pairs.get("系统名称", "") or pairs.get("定级对象名称", "")
     tgt.code = pairs.get("系统编号", "") or pairs.get("定级对象编号", "")
     tgt.biz_desc = pairs.get("业务描述", "")
-    tgt.run_date = pairs.get("运行时间", "") or pairs.get("投入运行时间", "")
+    tgt.run_date = next((pairs[key] for key in ('运行时间', '投入运行时间', '何时投入运行使用', '何时投入运行') if pairs.get(key)), '')
     tgt.parent_system = pairs.get("上级系统名称", "")
     tgt.parent_unit = pairs.get("上级系统所属单位", "")
 
@@ -313,15 +315,19 @@ def read_beian_legacy(doc) -> ProjectData:
         ("覆盖范围", "deploy_scope"),
         ("部署范围", "deploy_scope"),
         ("网络性质", "network_type"),
-        ("系统互联情况", "interconnect"),
-        ("网络互联情况", "interconnect"),
+        ("互联情况", "interconnect"),
         ("是否分系统", "is_subsystem"),
     ]
     for t in doc.tables:
         for row in t.rows:
             row_text = " ".join(c.text.strip() for c in row.cells)
             for label, attr in field_label_map:
-                if label not in row_text:
+                if label not in _norm(row_text):
+                    continue
+                if attr in ('network_type', 'interconnect'):
+                    for cell, _ in _dedup_adjacent(row.cells):
+                        if not getattr(tgt, attr):
+                            read_network_choice(cell, tgt, attr)
                     continue
                 checked = scan_checked_in_row(row)
                 if checked and not getattr(tgt, attr, ""):

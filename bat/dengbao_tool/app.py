@@ -11,7 +11,7 @@ import time
 sys.path.insert(0, os.path.dirname(__file__))
 
 from flask import Flask, render_template, request, jsonify
-from models.project_data import ProjectData, ReportInfo
+from models.project_data import INDUSTRIES, ProjectData, ReportInfo
 from core.batch_manager import (
     get_system_entry,
     import_manifest as load_manifest_data,
@@ -23,7 +23,10 @@ from core.batch_manager import (
     upsert_system_entry,
 )
 
+from core.records import records
+
 app = Flask(__name__)
+app.register_blueprint(records)
 app.config['JSON_AS_ASCII'] = False
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0  # 禁用静态文件缓存
 DEV_MODE = os.environ.get("DENGBAO_DEV_MODE") == "1"
@@ -38,6 +41,7 @@ def index():
     beian_tpl = _find_file(DOC_TEMPLATE_DIR, "*备案表*.docx")
     report_tpl = _find_file(DOC_TEMPLATE_DIR, "*定级报告*.docx")
     return render_template("index.html",
+                           industries=INDUSTRIES,
                            beian_template=beian_tpl or "",
                            report_template=report_tpl or "",
                            dev_mode=DEV_MODE)
@@ -405,6 +409,11 @@ def generate_batch():
                     "project_name": project["project_name"],
                     "system_name": system["system_name"],
                     "status": "generated",
+                    "project_dir": project_dir,
+                    "system_id": system["system_id"],
+                    "ui_state": entry.get("ui_state", {}),
+                    **({"form_data": form_data, "report_data": report_data}
+                       if not entry.get("ui_state") else {}),
                     "message": result["message"],
                 })
             except Exception as e:

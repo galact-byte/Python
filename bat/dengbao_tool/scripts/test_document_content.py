@@ -32,6 +32,25 @@ class DocumentContentTests(unittest.TestCase):
                         str(output), report or ReportInfo(), '回归测试系统')
         return Document(output)
 
+    def test_industry_choices_and_round_trip(self):
+        import re
+        from app import app
+        from core.doc_reader import read_beian_docx, _read_checked_options
+
+        template = Document(ROOT / 'doc_templates/01-新备案表.docx')
+        cell = template.tables[1].rows[16].cells[1]
+        expected = re.findall(r'(\d+)([一-鿿]+)', cell.text)
+        html = app.test_client().get('/').get_data(as_text=True)
+        select = html.split('id="industry"', 1)[1].split('</select>', 1)[0]
+        self.assertEqual(re.findall(r'<option>(\d+)-([^<]+)</option>', select), expected)
+        for value in ('31-文化和旅游', '46-邮政', '46-宣传', '99-其他'):
+            with self.subTest(value=value):
+                self.data.unit.industry = value
+                cell = self.beian().tables[1].rows[16].cells[1]
+                self.assertEqual(_read_checked_options(cell), [value.split('-')])
+                saved = read_beian_docx(str(Path(self.temp.name) / 'beian.docx'))
+                self.assertEqual(saved.unit.industry, value if value.startswith('46-') else value.split('-')[0])
+
     def test_blank_fields_override_template_values(self):
         doc = self.beian()
         with self.subTest(field='对象编号'):
@@ -99,7 +118,7 @@ class DocumentContentTests(unittest.TestCase):
             shaded = {(ri, ci): c._tc.xpath('./w:tcPr/w:shd/@w:fill')
                       for ri, row in enumerate(table.rows) for ci, c in enumerate(row.cells)
                       if c._tc.xpath('./w:tcPr/w:shd/@w:fill') not in ([], ['auto'], ['FFFFFF'])}
-            self.assertEqual(shaded, {(3, 2): ['7E7E7E']})
+            self.assertEqual(shaded, {pos: ['7E7E7E'] for pos in ((3, 2), (3, 0), (1, 2))})
         signature = next(p for p in doc.paragraphs if '盖章' in p.text)
         with self.subTest(field='签章留白'):
             self.assertGreaterEqual(signature.paragraph_format.space_before.pt, 48)
@@ -180,6 +199,50 @@ class DocumentContentTests(unittest.TestCase):
         doc = self.beian()
         for row in [9, 30]:
             self.assertNotIn('三级', doc.tables[4].cell(row, 2).text)
+
+    def test_template_lines_and_quantity_labels(self):
+        self.data.grading.has_report = False
+        self.data.data_enabled = True
+        for amount in ('', '8'):
+            self.data.data.monthly_growth_unit = 'TB'
+            self.data.data.monthly_growth_tb = amount
+            doc = self.beian()
+            for row in (4, 5):
+                runs = doc.tables[6].cell(row, 1).paragraphs[0].runs
+                self.assertFalse(any(r.underline and ('GB' in r.text or '量级' in r.text) for r in runs))
+                self.assertTrue(any(r.underline and r.text.isspace() for r in runs))
+            if amount:
+                self.assertIn('8TB', doc.tables[6].cell(5, 1).text)
+            for row in (13, 14, 17):
+                self.assertTrue(any(r.underline and r.text for r in doc.tables[3].cell(row, 2).paragraphs[0].runs))
+            for p in doc.tables[1].cell(2, 1).paragraphs[:2]:
+                self.assertGreaterEqual(sum(bool(r.underline and r.text) for r in p.runs), 2)
+
+    def test_filing_chinese_fonts(self):
+        for amount in ('', '18'):
+            self.data.data.monthly_growth = amount
+            self.data.target.run_date = '2024-02' if amount else ''
+            doc = self.beian()
+            for table in doc.tables[1:]:
+                for run in table._tbl.xpath('.//w:r[w:t]'):
+                    if not any('一' <= c <= '鿿' for c in run.text):
+                        continue
+                    with self.subTest(text=run.text, amount=amount):
+                        self.assertFalse(run.xpath('./w:rPr/w:rFonts/@w:eastAsiaTheme'))
+                        font = run.xpath('./w:rPr/w:rFonts/@w:eastAsia')
+                        if font or '量级' in run.text:
+                            self.assertEqual(font, ['仿宋_GB2312'])
+                        self.assertEqual(run.xpath('./w:rPr/w:sz/@w:val'), ['21'])
+
+    def test_table_five_blank_attachment_lines(self):
+        template = Document(ROOT / 'doc_templates/01-新备案表.docx')
+        self.data = ProjectData()
+        actual = self.beian()
+        for i in range(6):
+            def lines(doc):
+                return [r.text for r in doc.tables[5].cell(i, 1).paragraphs[0].runs if r.underline]
+            with self.subTest(row=i):
+                self.assertEqual(lines(actual), lines(template))
 
     def test_blank_filling_lines_keep_template_lengths(self):
         self.data.data_enabled = True
@@ -271,6 +334,50 @@ class DocumentContentTests(unittest.TestCase):
         self.assertEqual(len(images), 1)
         self.assertEqual(images[0].target_part.blob, image.read_bytes())
 
+    def test_network_month_attachments_and_underlines(self):
+        from core.doc_reader import read_beian_docx
+        target = self.data.target
+        target.network_type = target.interconnect = '9-其他'
+        target.network_type_other = '内部局域网'
+        target.interconnect_other = '单向交换'
+        target.run_date = '2024-08'
+        cloud = self.data.scenario.cloud
+        cloud.enabled, cloud.role, cloud.platform_cert = True, '云服务客户', '云平台备案证明'
+        doc = self.beian()
+        parsed = read_beian_docx(str(Path(self.temp.name) / 'beian.docx'))
+        self.assertEqual(parsed.target.network_type_other, '内部局域网')
+        self.assertEqual(parsed.target.interconnect_other, '单向交换')
+        self.assertEqual(parsed.target.run_date, '2024年8月')
+        self.assertEqual(parsed.scenario.cloud.platform_cert, cloud.platform_cert)
+        self.assertEqual(parsed.grading.report_name, '回归测试单位-回归测试系统-定级报告')
+        self.assertEqual(parsed.grading.review_name, '回归测试单位-回归测试系统-专家评审表')
+        for p, value in [(doc.paragraphs[12], self.data.unit.unit_name),
+                         (doc.tables[4].cell(11, 2).paragraphs[0], cloud.platform_cert)]:
+            self.assertIn(value, ''.join(r.text for r in p.runs if r.underline))
+
+    def test_matrix_marks_only_selected_pairs_and_headers(self):
+        items = ['公民、法人和其他组织的合法权益-严重损害', '社会秩序、公共利益-一般损害']
+        doc = self.report(ReportInfo(biz_level_items=items, svc_level_items=items))
+        for table in doc.tables[:2]:
+            marked = {(r, c) for r, row in enumerate(table.rows) for c, cell in enumerate(row.cells)
+                      if cell._tc.xpath('./w:tcPr/w:shd[@w:fill="7E7E7E"]')}
+            self.assertEqual(marked, {(1, 1), (1, 2), (2, 0), (3, 0), (2, 2), (3, 1)})
+
+    def test_legacy_network_and_month(self):
+        from core.doc_reader import read_beian_docx
+        doc = Document()
+        table = doc.add_table(rows=3, cols=2)
+        for row, (label, text) in zip(table.rows, [('网络性质', '□1业务专网 ☑9其他：办公内网___'),
+                ('互联情况', '☑9其它  单向交换'), ('何时投入运行使用', '2023 年 6 月')]):
+            row.cells[0].text = label
+            row.cells[1].text = text
+        path = Path(self.temp.name) / 'legacy.docx'
+        doc.save(path)
+        target = read_beian_docx(str(path)).target
+        self.assertEqual((target.network_type, target.network_type_other), ('9', '办公内网'))
+        self.assertEqual((target.interconnect, target.interconnect_other), ('9', '单向交换'))
+        self.assertEqual(target.run_date.replace(' ', ''), '2023年6月')
+
     def test_short_code_dates_and_internet_fields(self):
         self.data.target.code = '12'
         self.data.target.run_date = '2025-02-03'
@@ -289,6 +396,10 @@ class DocumentContentTests(unittest.TestCase):
             with self.subTest(date=(ti, ri)):
                 self.assertEqual(doc.tables[ti].cell(ri, ci).text, expected)
         with self.subTest(field='互联网详情'):
+            from core.doc_reader import read_beian_docx
+            target = read_beian_docx(str(Path(self.temp.name) / 'beian.docx')).target
+            self.assertEqual((target.source_ip, target.domain, target.protocol_port),
+                             ('192.0.2.0/24', 'example.test', 'HTTPS/443'))
             text = doc.tables[2].cell(7, 2).text
             self.assertRegex(text, r'1业务专网\s+2互联网\s+源站IP地址范围\s*192\.0\.2\.0/24\s*域名\s*example\.test\s*主要协议/端口\s*HTTPS/443')
             self.assertIn('9其他', text)

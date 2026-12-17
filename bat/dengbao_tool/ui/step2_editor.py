@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt
 from models.project_data import (
+    INDUSTRIES,
     ProjectData, ContactInfo, SubSystem, AttachmentItem
 )
 from ui.change_tracker import ChangeTracker
@@ -158,19 +159,9 @@ class Step2EditorPage(QWidget):
         # 隶属关系等
         g5, f5 = _form_group("单位属性")
         self.a_affiliation = _combo([
-            "", "1-中央", "2-省(自治区、直辖市)", "3-地(市、州、盟)", "4-县(区、市、旗)", "9-其他"])
+            "", "1-中央", "2-省(自治区、直辖市)", "3-地(区、市、州、盟)", "4-县(区、市、旗)", "9-其他"])
         self.a_unit_type = _combo(["", "1-党委机关", "2-政府机关", "3-事业单位", "4-企业", "9-其他"])
-        self.a_industry = _combo([
-            "", "1-海关", "2-税务", "3-市场监督管理", "4-广播电视", "5-体育",
-            "6-统计", "7-国际发展合作", "8-医疗保障", "9-参事", "10-机关事务管理",
-            "11-外交", "12-国防科技工业", "13-发展和改革", "14-教育", "15-科学技术",
-            "16-工业和信息化", "17-民族事务", "18-公安", "19-安全", "20-民政",
-            "21-司法", "22-财政", "23-人力资源和社会保障", "24-自然资源", "25-生态环境",
-            "26-住房和城乡建设", "27-交通运输", "28-水利", "29-农业农村", "30-商务",
-            "31-文化和旅游", "32-卫生健康", "33-退役军人事务", "34-应急管理", "35-银行",
-            "36-审计", "37-铁路", "38-电信", "39-经营性公众互联网", "40-保险",
-            "41-证券", "42-气象", "43-民航", "44-电力", "45-能源",
-            "46-邮政", "47-数据管理", "48-电子政务", "99-其他"])
+        self.a_industry = _combo(["", *INDUSTRIES])
         f5.addRow("隶属关系：", self.a_affiliation)
         f5.addRow("单位类型：", self.a_unit_type)
         f5.addRow("行业类别：", self.a_industry)
