@@ -1,0 +1,32 @@
+# Python 与本地运行环境
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# 构建与运行中间文件
+build/
+dist/
+*.spec
+*.log
+*.tmp
+~$*
+
+# 项目配置、输入报告和生成结果仅保存在本地
+*.doc
+*.docx
+*.xls
+*.xlsx
+*.pdf
+!模板/汇总模板.docx
+!模板/主机模板.docx
+!模板/Web模板.docx
+
+# 本地工作记录及 AI 配置
+/CHANGES.md
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.omc/
