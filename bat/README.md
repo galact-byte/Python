@@ -7,16 +7,14 @@
 ```
 bat/
 ├── convert_ips_urls/     # IP/URL 格式转换工具
-<<<<<<< HEAD
-├── deploy_gui/          # 通用部署器（PyQt6 + Paramiko）
-=======
+├── deploy_gui/           # 通用部署器（PyQt6 + Paramiko）
 ├── dengbao-scraper/      # 等保测评数据爬虫
 ├── dengbao_tool/         # 等保完结单处理工具
->>>>>>> c53aae5a778713b586c8491a6a2c5285376364e2
 ├── game/                 # 游戏本地化与图层管理工具
 ├── generate_docs/        # 文档自动生成工具
 ├── guidang/              # 项目归档工具
 ├── rename/               # 批量重命名工具
+├── template_fill/        # 等保模板填充工具
 ├── tiqu/                 # 文件名提取工具
 ├── video/                # 视频质量检测与 AI 修复工具
 └── *.py                  # 其他独立脚本
@@ -34,6 +32,10 @@ bat/
 | `dengbao-scraper/gui.py` | Web GUI 界面，浏览器可视化操作爬虫，实时日志、文件下载管理 |
 
 详细说明请参阅 [dengbao-scraper/README.md](./dengbao-scraper/README.md)
+
+### [等保模板填充工具](./template_fill/README.md)
+
+双击 `template_fill/start.bat`，选择服务器、安全相关人员或安全管理文档模板，拖入 Excel、Word 表格或截图。可按行批量填充、检查缺失项和重复 IP，再导出 Excel。也可添加自己的空白模板。
 
 ### 安全测试类
 
