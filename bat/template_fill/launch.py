@@ -315,7 +315,8 @@ def convert(template, paths, defaults, numbered, out, interactive=False, batches
     export_rows(book, rows, out, numbered, defaults)
 
 
-def export_rows(book, rows, out, numbered=False, defaults=None):
+def export_rows(book, rows, out, numbered=False, defaults=None, *, overwrite=False):
+    from tempfile import NamedTemporaryFile
     from openpyxl import load_workbook
     sheet = book.worksheets[0]
     headers = [clean(c.value) for c in sheet[1]]
@@ -341,8 +342,19 @@ def export_rows(book, rows, out, numbered=False, defaults=None):
     if (list(result.values)[1:] != expected or check.sheetnames != book.sheetnames
             or result.data_validations != sheet.data_validations):
         raise ValueError('导出回读不一致，未写入文件')
-    with out.open('xb') as f:
-        f.write(data.getbuffer())
+    if overwrite:
+        # 同目录写完再替换，避免写入失败时截断原文件。
+        f = NamedTemporaryFile(dir=out.parent, delete=False)
+        temp = Path(f.name)
+        try:
+            with f:
+                f.write(data.getbuffer())
+            temp.replace(out)
+        finally:
+            temp.unlink(missing_ok=True)
+    else:
+        with out.open('xb') as f:
+            f.write(data.getbuffer())
     if sys.stdout:
         print(f'[OK] {len(rows)} 条：{out}')
 

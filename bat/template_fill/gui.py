@@ -790,7 +790,7 @@ class Window(QWidget):
             folder.mkdir(exist_ok=True)
             path, _ = QFileDialog.getSaveFileName(
                 self,
-                "另存为新文件",
+                "导出 Excel",
                 str(folder / (s.path.stem + "_已填充.xlsx")),
                 "Excel (*.xlsx)",
                 options=QFileDialog.Option.DontConfirmOverwrite,
@@ -798,8 +798,20 @@ class Window(QWidget):
             if not path:
                 return
             out = Path(path).with_suffix(".xlsx")
-            if out.exists():
-                raise ValueError("文件已存在，请换一个文件名。")
+            overwrite = out.is_file()
+            if overwrite:
+                prompt = QMessageBox(
+                    QMessageBox.Icon.Question, "确认覆盖",
+                    f"“{out.name}”已存在，是否覆盖？", parent=self,
+                )
+                confirm = QPushButton("覆盖", objectName="primary")
+                cancel = QPushButton("取消", objectName="import")
+                prompt.addButton(confirm, QMessageBox.ButtonRole.AcceptRole)
+                prompt.addButton(cancel, QMessageBox.ButtonRole.RejectRole)
+                prompt.setDefaultButton(cancel)
+                prompt.exec()
+                if prompt.clickedButton() != confirm:
+                    return
             rows = s.rows()
             if any(not any(v.strip() for v in row) for row in rows):
                 raise ValueError("存在整行空白，请填写或删除后再导出。")
@@ -807,6 +819,7 @@ class Window(QWidget):
                 load_workbook(BytesIO(s.template)),
                 [dict(zip(s.headers, row)) for row in rows],
                 out,
+                overwrite=overwrite,
             )
             s.saved = rows
             self.refresh()
