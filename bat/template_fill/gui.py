@@ -3,6 +3,7 @@
 from collections import Counter
 from ipaddress import ip_interface
 from pathlib import Path
+import re
 import warnings
 import json
 from io import BytesIO
@@ -17,6 +18,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QTabBar,
     QPushButton,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QLabel,
@@ -150,6 +152,13 @@ class Reader(QThread):
             self.failed.emit(str(exc))
 
 
+class WrappedText(QStyledItemDelegate):
+    def displayText(self, value, locale):
+        # 只在绘制时提供断行机会，连续的主机名和编号也能按列宽折行。
+        text = super().displayText(value, locale)
+        return re.sub(r"(?<=[!-~])(?=[!-~])", "\u200b", text)
+
+
 class Sheet(QTableWidget):
     def __init__(self, path, data=None):
         super().__init__()
@@ -193,18 +202,24 @@ class Sheet(QTableWidget):
         self.saved = []
         self.setColumnCount(len(self.headers))
         self.setHorizontalHeaderLabels(self.headers)
+        self.verticalHeader().setMinimumSectionSize(36)
         self.verticalHeader().setDefaultSectionSize(36)
         self.verticalHeader().setMinimumWidth(44)
         self.horizontalHeader().setMinimumHeight(40)
         self.horizontalHeader().setStretchLastSection(True)
         self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.setWordWrap(False)
+        self.setItemDelegate(WrappedText(self))
+        self.setWordWrap(True)
+        self.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setAcceptDrops(False)
         for i, h in enumerate(self.headers):
             self.setColumnWidth(i, WIDTHS.get(h, 120))
         if self.server:
             self.horizontalHeader().moveSection(self.headers.index("IP地址"), 1)
+        self.horizontalHeader().sectionResized.connect(self.resizeRowsToContents)
+        self.cellChanged.connect(self.resizeRowToContents)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
 
     def rows(self):
@@ -230,6 +245,7 @@ class Sheet(QTableWidget):
             for c, text in enumerate(row):
                 self.setItem(r, c, QTableWidgetItem(text))
         self.blockSignals(False)
+        self.resizeRowsToContents()
         if save:
             self.remember()
         self.itemSelectionChanged.emit()
