@@ -23,14 +23,16 @@ def check_dependencies(paths):
     packages = {'openpyxl':'openpyxl'}
     for p in paths:
         ext = p.suffix.lower()
-        if ext == '.docx':
+        if ext in ('.doc', '.docx'):
             packages['docx'] = 'python-docx'
+            if ext == '.doc':
+                packages['win32com.client'] = 'pywin32'
         elif ext == '.xls':
             packages['xlrd'] = 'xlrd'
         elif ext in ('.png', '.jpg', '.jpeg', '.bmp'):
             packages.update(cv2='opencv-python', rapidocr_onnxruntime='rapidocr-onnxruntime')
         elif ext != '.xlsx':
-            raise ValueError(f'不支持 {ext}，请将旧版 Word 另存为 docx')
+            raise ValueError(f'不支持的资料格式：{ext}')
     for module, package in packages.items():
         try:
             __import__(module)
@@ -44,10 +46,17 @@ def recognizer():
     return RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1).text_recognizer
 
 
+class ClipboardImage(BytesIO):
+    name = '剪贴板.png'
+    suffix = '.png'
+
+
 def image_table(path):
     import cv2 as cv
     import numpy as np
-    gray = cv.imdecode(np.fromfile(path, np.uint8), cv.IMREAD_GRAYSCALE)
+    data = (np.frombuffer(path.getvalue(), np.uint8) if isinstance(path, ClipboardImage)
+            else np.fromfile(path, np.uint8))
+    gray = cv.imdecode(data, cv.IMREAD_GRAYSCALE)
     if gray is None:
         raise ValueError(f'无法读取图片：{path.name}')
     mask = cv.threshold(gray, 205, 255, cv.THRESH_BINARY_INV)[1]
@@ -69,7 +78,10 @@ def image_table(path):
             if any(x <= a and a+c <= x+w and c < w for a, _, c, _ in boxes):
                 continue
             crop = gray[y+3:y+h-3, x+3:x+w-3]
-            ink = crop < 195
+            # 仅用深色笔画定位正文，避开 Word 的浅灰换行符；识别仍用原始灰度。
+            ink = crop < 128
+            if not ink.any():
+                ink = crop < 195
             active = np.flatnonzero(ink.any(axis=1))
             start = len(lines)
             for band in np.split(active, np.where(np.diff(active)>3)[0]+1):
@@ -77,7 +89,8 @@ def image_table(path):
                     continue
                 cols = np.flatnonzero(ink[band].any(axis=0))
                 line = crop[band[0]:band[-1]+1, cols[0]:cols[-1]+1]
-                line = np.pad(line, ((3,3),(5,5)), constant_values=255)
+                margin = max(3, round(len(band) * 0.45))
+                line = np.pad(line, margin, constant_values=255)
                 lines.append(cv.cvtColor(cv.resize(line, None, fx=3, fy=3, interpolation=cv.INTER_CUBIC), cv.COLOR_GRAY2BGR))
             row.append((start, len(lines)))
         if len(row) >= 2:
@@ -88,11 +101,41 @@ def image_table(path):
     return [[''.join(t.strip() for t, score in result[a:b]) for a,b in row] for row in rows]
 
 
+def legacy_word(path):
+    import pythoncom
+    from win32com.client import DispatchEx
+    from tempfile import TemporaryDirectory
+    from docx import Document
+
+    pythoncom.CoInitialize()
+    try:
+        with TemporaryDirectory() as folder:
+            target = Path(folder) / 'converted.docx'
+            word = DispatchEx('Word.Application')
+            try:
+                word.DisplayAlerts = 0
+                word.AutomationSecurity = 3  # 禁用文档宏
+                doc = word.Documents.Open(str(path.resolve()), ReadOnly=True, Visible=False,
+                                          AddToRecentFiles=False, PasswordDocument='')
+                try:
+                    doc.SaveAs2(str(target), FileFormat=12, AddToRecentFiles=False)
+                finally:
+                    doc.Close(False)
+            finally:
+                word.Quit(False)
+            return Document(target)
+    except pythoncom.com_error as exc:
+        raise ValueError(f'无法读取 {path.name}，请确认已安装桌面版 Word 且文档未加密、未损坏') from exc
+    finally:
+        pythoncom.CoUninitialize()
+
+
 def tables(path):
     ext = path.suffix.lower()
-    if ext == '.docx':
+    if ext in ('.doc', '.docx'):
         from docx import Document
-        for table in Document(path).tables:
+        document = legacy_word(path) if ext == '.doc' else Document(path)
+        for table in document.tables:
             yield [[c.text for c in row.cells] for row in table.rows]
     elif ext == '.xlsx':
         from openpyxl import load_workbook
@@ -138,8 +181,10 @@ def records(paths, headers, generic=False):
                 if (generic or key in names) and matches >= min(2, len(headers), len(names)) and matches:
                     mapping = names
                     continue
+                if mapping and mapping[0] == '序号' and names and names[0] in ('统计', '合计', '总计'):
+                    continue
                 if mapping is None:
-                    if generic or path.suffix.lower() in ('.docx','.xlsx','.xls'):
+                    if generic or path.suffix.lower() in ('.doc','.docx','.xlsx','.xls'):
                         continue
                     base = {'文档名称':['文档名称','主要内容'], '姓名':['姓名','岗位角色','联系方式','所属单位'],
                             'IP地址':['设备名称','IP地址']}.get(key, [])
@@ -329,7 +374,7 @@ def start_app():
         if not name:
             return
         args.template = Path(name)
-        args.sources = list(map(Path, filedialog.askopenfilenames(title='选择资料（可多选，截图按文件名排序）', filetypes=[('表格资料','*.xlsx *.xls *.docx *.png *.jpg *.jpeg *.bmp')])))
+        args.sources = list(map(Path, filedialog.askopenfilenames(title='选择资料（可多选，截图按文件名排序）', filetypes=[('表格资料','*.xlsx *.xls *.doc *.docx *.png *.jpg *.jpeg *.bmp')])))
         root.destroy()
         if not args.sources:
             return

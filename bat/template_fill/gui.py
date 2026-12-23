@@ -8,7 +8,7 @@ import json
 from io import BytesIO
 
 from openpyxl import load_workbook
-from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSize
+from PyQt6.QtCore import QBuffer, QIODevice, Qt, QThread, pyqtSignal, QSize
 from PyQt6.QtGui import QColor, QIcon, QPixmap, QShortcut, QFont
 from PyQt6.QtWidgets import (
     QApplication,
@@ -35,7 +35,7 @@ from PyQt6.QtWidgets import (
     QStackedWidget,
     QFrame,
 )
-from launch import SERVER_DEFAULTS, check_dependencies, records, export_rows
+from launch import ClipboardImage, SERVER_DEFAULTS, check_dependencies, records, export_rows
 
 ROOT = Path(__file__).resolve().parent
 BUILTINS = ("服务器", "安全相关人员", "安全管理文档")
@@ -63,7 +63,7 @@ def inspect_template(data):
     return book
 
 
-FILES = "资料 (*.xlsx *.xls *.docx *.png *.jpg *.jpeg *.bmp)"
+FILES = "资料 (*.xlsx *.xls *.doc *.docx *.png *.jpg *.jpeg *.bmp)"
 CHOICES = {k: ["是", "否"] for k in ("是否虚拟设备", "测评对象选择", "是否热备")}
 CHOICES["重要程度"] = ["一般", "重要", "关键"]
 WIDTHS = {
@@ -592,7 +592,24 @@ class Window(QWidget):
 
     def paste(self):
         s = self.sheet
-        text = QApplication.clipboard().text()
+        mime = QApplication.clipboard().mimeData()
+        if mime is None:
+            return
+        if mime.hasUrls():
+            files = [Path(u.toLocalFile()) for u in mime.urls() if u.isLocalFile()]
+            if files:
+                self.read_files(files)
+                return
+        text = mime.text()
+        # Excel 复制区域同时提供文字和位图，优先保留原始单元格。
+        if mime.hasImage() and not text:
+            buffer = QBuffer()
+            buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+            if not QApplication.clipboard().image().save(buffer, "PNG"):
+                QMessageBox.warning(self, "无法粘贴", "剪贴板图片读取失败，请重新复制。")
+                return
+            self.read_files([ClipboardImage(bytes(buffer.data()))])
+            return
         if not text:
             return
         block = [line.split("\t") for line in text.splitlines()]
