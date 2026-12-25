@@ -355,6 +355,12 @@ class Window(QWidget):
             "QPushButton{background:#f1f5f9;color:#0f766e;padding:0 18px;border-radius:0;} QPushButton:hover{background:#dbeeea;}"
         )
         self.add_button.clicked.connect(self.add_template)
+        word_button = QPushButton("Word 修整")
+        word_button.setFixedHeight(46)
+        word_button.setStyleSheet(self.add_button.styleSheet())
+        word_button.setToolTip("补充空设备表说明、按阶段去重人员、删除表 8-2、修整主机房条目")
+        word_button.clicked.connect(self.fill_word)
+        strip.addWidget(word_button)
         strip.addWidget(self.add_button)
         layout.addLayout(strip)
         bar = QHBoxLayout()
@@ -445,6 +451,13 @@ class Window(QWidget):
         sheet.validate()
         i = self.tabs.addTab(template_name(sheet.path))
         self.tabs.setTabToolTip(i, sheet.path.name)
+
+    def fill_word(self):
+        from word_dialog import WordDialog
+
+        dialog = WordDialog(self, ROOT / "输出")
+        dialog.exec()
+        dialog.deleteLater()
 
     def add_template(self):
         filename, _ = QFileDialog.getOpenFileName(
